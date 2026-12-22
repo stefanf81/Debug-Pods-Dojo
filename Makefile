@@ -38,7 +38,7 @@ solve:
 validate:
 	./scripts/validate.sh
 lint:
-	shellcheck -S warning scripts/*.sh
+	shellcheck -x scripts/*.sh
 e2e:
 	./scripts/e2e-test.sh
 

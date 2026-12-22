@@ -65,7 +65,7 @@ server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server
 # unexpected result is reported before the test fails.
 check_phase() {
   local expected="$1" started=$SECONDS lab name number rc failed=0
-  rm -f "$results"/*
+  rm -f "${results:?}"/*
   run_lab_checks "$ROOT" "$results" "$JOBS" "${labs[@]}"
   for lab in "${labs[@]}"; do
     name="$(basename "$lab")"

@@ -10,8 +10,7 @@ INGRESS_PORT="${INGRESS_PORT:-8080}"
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }; }
 
 preflight() {
-  docker info >/dev/null 2>&1 \
-    || { echo "Docker is installed but not reachable. Start Docker and retry." >&2; exit 1; }
+  require_docker
 
   local version major
   version="$(k3d version 2>/dev/null | awk '/^k3d version/ {print $3; exit}' || true)"
@@ -22,12 +21,15 @@ preflight() {
     exit 1
   fi
 
-  # The kubelet of the pinned k3s release refuses to start on cgroup v1, and k3d only reports that
+  # The kubelet of k3s 1.35 and newer refuses to start on cgroup v1, and k3d only reports that
   # after its node wait times out (5 minutes per attempt), so stop here instead.
-  if [[ "$(docker info --format '{{.CgroupVersion}}' 2>/dev/null)" == "1" ]]; then
-    cat >&2 <<'MSG'
-Docker runs on a cgroup v1 host. The k3s release the dojo uses (Kubernetes 1.35) refuses cgroup v1,
-so the cluster nodes would never become ready. Use a host or Docker VM with cgroup v2: current
+  local refuses_cgroup_v1=yes
+  case "${K3S_IMAGE#*:}" in v1.[0-9].*|v1.[12][0-9].*|v1.3[0-4].*) refuses_cgroup_v1=no ;; esac
+  if [[ "$refuses_cgroup_v1" == yes && "$(docker info --format '{{.CgroupVersion}}' 2>/dev/null)" == "1" ]]; then
+    cat >&2 <<MSG
+Docker runs on a cgroup v1 host. The k3s release the dojo uses refuses cgroup v1, so the cluster
+nodes would never become ready: ${K3S_IMAGE%@*}
+Use a host or Docker VM with cgroup v2: current
 Docker Desktop, Rancher Desktop, colima and Linux distributions from the last few years all use it.
 MSG
     exit 1
@@ -208,6 +210,12 @@ start_cluster() {
   done
 }
 
+# Check the port before the image builds, which can take minutes.
+if ! k3d cluster get "$CLUSTER" >/dev/null 2>&1 && port_is_listening "$INGRESS_PORT"; then
+  echo "Host port ${INGRESS_PORT} is already in use. Stop the process using it or set INGRESS_PORT=<port>." >&2
+  exit 1
+fi
+
 build_local_images "$ROOT" "${images[@]}"
 if [[ " ${images[*]} " != *" $ARTHAS_IMAGE "* ]]; then
   if [[ "${DOJO_ARTHAS:-auto}" == 0 || "${DOJO_ARTHAS:-auto}" == no ]]; then
@@ -224,6 +232,12 @@ remember_previous_context
 if k3d cluster get "$CLUSTER" >/dev/null 2>&1; then
   echo "==> k3d cluster '$CLUSTER' already exists"
   echo "    (running Pods keep their current image; use ./scripts/rebuild.sh to roll out a rebuilt Java image)"
+  # The node image is fixed when a cluster is created.
+  server_image="$(docker inspect -f '{{.Config.Image}}' "k3d-${CLUSTER}-server-0" 2>/dev/null || true)"
+  if [[ -n "$server_image" && "${server_image%@*}" != "${K3S_IMAGE%@*}" ]]; then
+    echo "WARNING: this cluster runs ${server_image%@*}, not ${K3S_IMAGE%@*}." >&2
+    echo "    Recreate it to switch (this redeploys every lab): ./scripts/down.sh && ./scripts/up.sh" >&2
+  fi
   # `k3d cluster stop` leaves the containers in place; importing into them and waiting for the
   # cluster would otherwise fail only after the component timeouts below.
   if (( $(k3d_stopped_node_count) > 0 )); then
@@ -231,10 +245,6 @@ if k3d cluster get "$CLUSTER" >/dev/null 2>&1; then
     start_cluster
   fi
 else
-  if port_is_listening "$INGRESS_PORT"; then
-    echo "Host port ${INGRESS_PORT} is already in use. Stop the process using it or set INGRESS_PORT=<port>." >&2
-    exit 1
-  fi
   create_cluster
 fi
 

@@ -844,7 +844,7 @@ You should get a collapsed profile and an HTML flamegraph. The goal is to find t
 |---|---|
 | `./scripts/up.sh` stops with "Host port 8080 is already in use" | Something else listens on the Ingress port. Free it or choose another: `INGRESS_PORT=8081 ./scripts/up.sh`. |
 | A Pod sits in `ErrImagePull` / `ImagePullBackOff` | The registry timed out or rate-limited the node. Load the images once with `./scripts/preload.sh` (or `PRELOAD=runtime ./scripts/up.sh` when creating the cluster); the node then reuses them. |
-| `./scripts/up.sh` stops with "Docker runs on a cgroup v1 host" | The k3s release the dojo pins (Kubernetes 1.35) refuses cgroup v1. Use a Docker host or VM with cgroup v2; `docker info --format '{{.CgroupVersion}}'` shows which one you have. |
+| `./scripts/up.sh` stops with "Docker runs on a cgroup v1 host" | The k3s release the dojo pins (Kubernetes 1.36) refuses cgroup v1. Use a Docker host or VM with cgroup v2; `docker info --format '{{.CgroupVersion}}'` shows which one you have. |
 | Cluster creation times out, a node log shows `too many open files` | Docker's VM ran out of inotify instances (default 128; each k3s node uses many). Raise it, e.g. on Docker Desktop / Rancher Desktop: `docker run --rm --privileged --pid=host alpine nsenter -t 1 -m -u -n -i sysctl -w fs.inotify.max_user_instances=1024`. The setting is lost when the VM restarts. |
 | Several Java labs make the machine slow | Labs 07 and 16 each keep half a CPU core busy. Deploy only what you are working on: `LABS="01 07" ./scripts/up.sh`. |
 | `kubectl top` says metrics are not available | metrics-server needs about a minute after the cluster starts. Retry shortly. |

@@ -2,8 +2,11 @@
 # Keep these scripts runnable on bash 3.2 (the macOS default): no mapfile/readarray, no associative arrays.
 CLUSTER="${CLUSTER:-debug-pods-dojo}"
 DOJO_CONTEXT="k3d-${CLUSTER}"
+# K3S_IMAGE from the environment wins over the pin, to try another k3s release.
+k3s_image_override="${K3S_IMAGE:-}"
 # shellcheck source=scripts/images.env
 source "$(dirname "${BASH_SOURCE[0]}")/images.env"
+K3S_IMAGE="${k3s_image_override:-$K3S_IMAGE}"
 PROBE_IMAGE="${PROBE_IMAGE:-$NETSHOOT_IMAGE}"
 CHECK_TIMEOUT="${CHECK_TIMEOUT:-90}"
 LAB_IMAGE="debug-dojo-java:local"
@@ -51,6 +54,12 @@ build_local_images() {
       *) echo "build_local_images: unknown image $image" >&2; return 1 ;;
     esac
   done
+}
+
+# Without this check a stopped Docker looks like a cluster that does not exist.
+require_docker() {
+  docker info >/dev/null 2>&1 \
+    || { echo "Docker is not installed or not reachable. Start Docker and retry." >&2; exit 1; }
 }
 
 require_dojo_context() {
@@ -288,14 +297,25 @@ context_state_file() {
     "${XDG_STATE_HOME:-$HOME/.local/state}" "$CLUSTER"
 }
 
+# If the current context is another k3d lab that keeps such a file (the WordPress HA PoC does), the
+# contexts saved there follow it, one per line: that lab may be deleted first, and its context would
+# then be a dead end.
 remember_previous_context() {
-  local current file
+  local current file other saved
   current="$(kubectl config current-context 2>/dev/null || true)"
   # Re-running up.sh while the dojo is already current must not overwrite the saved context.
   [[ -n "$current" && "$current" != "$DOJO_CONTEXT" ]] || return 0
   file="$(context_state_file)"
+  saved="$current"
+  if [[ "$current" == k3d-* ]]; then
+    for other in "${file%/*/*}"/*/"${current#k3d-}.previous-context"; do
+      if [[ -f "$other" ]]; then
+        saved="$saved"$'\n'"$(grep -vxF -- "$DOJO_CONTEXT" "$other" || true)"
+      fi
+    done
+  fi
   mkdir -p "$(dirname "$file")" 2>/dev/null || return 0
-  printf '%s\n' "$current" >"$file" 2>/dev/null || true
+  { printf '%s\n' "$saved" >"$file"; } 2>/dev/null || true
 }
 
 context_exists() {
@@ -312,20 +332,25 @@ dojo_context_is_current() {
   [[ -z "$current" || "$current" == "$DOJO_CONTEXT" ]]
 }
 
-# Switch back to the saved context when <dojo-was-current> is "yes", i.e. the dojo's context was
-# still current before the cluster was deleted. Otherwise the learner switched deliberately after
-# up.sh, and that context is left alone.
+# Switch back to the first saved context that still exists when <dojo-was-current> is "yes", i.e. the
+# dojo's context was still current before the cluster was deleted. Otherwise the learner switched
+# deliberately after up.sh, and that context is left alone.
 restore_previous_context() {
-  local file previous
+  local file candidate previous=""
   file="$(context_state_file)"
   [[ -f "$file" ]] || return 0
-  previous="$(head -n 1 "$file" 2>/dev/null || true)"
-  if [[ -z "$previous" || "${1:-}" != yes ]]; then
+  if [[ "${1:-}" != yes ]]; then
     rm -f "$file"
     return 0
   fi
-  if ! context_exists "$previous"; then
-    echo "Previous kubectl context '$previous' no longer exists; leaving the current context unchanged." >&2
+  while IFS= read -r candidate; do
+    if [[ -n "$candidate" ]] && context_exists "$candidate"; then
+      previous="$candidate"
+      break
+    fi
+  done <"$file"
+  if [[ -z "$previous" ]]; then
+    echo "Previous kubectl context '$(head -n 1 "$file")' no longer exists; leaving the current context unchanged." >&2
     rm -f "$file"
     return 0
   fi

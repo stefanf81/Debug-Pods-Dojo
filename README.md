@@ -35,7 +35,7 @@ Preloading needs Docker's containerd image store; with the classic store the scr
 ## Prerequisites
 
 - Docker on a cgroup v2 host (current Docker Desktop, Rancher Desktop, colima and recent Linux distributions all qualify; the pinned k3s release refuses cgroup v1, and `up.sh` stops early if it finds it)
-- k3d 5.x (the Kubernetes version is pinned by `K3S_IMAGE` in `scripts/images.env`, not by the k3d release)
+- k3d 5.x (the Kubernetes version is pinned by `K3S_IMAGE` in `scripts/images.env`, not by the k3d release; the environment variable `K3S_IMAGE` overrides it when creating the cluster)
 - kubectl 1.31 or newer (`kubectl debug --custom`, used by Labs 07–11)
 - bash 3.2 or newer (the macOS default works)
 - About 6 GB of Docker memory is comfortable
@@ -131,7 +131,7 @@ Destroy:
 ./scripts/down.sh
 ```
 
-`up.sh` switches the active kubectl context to the dojo and records the previously active one; `down.sh` restores that context after deleting the cluster (unless you switched away yourself in the meantime).
+`up.sh` switches the active kubectl context to the dojo and records the previously active one; `down.sh` restores that context after deleting the cluster (unless you switched away yourself in the meantime). If that context belonged to another k3d lab that is gone by then, such as the [k3d WordPress HA PoC](https://github.com/stefanf81/k3d-wordpress-ha-poc), it goes back to the one that lab had saved. Both labs can run at the same time: they use different host ports (8080 and 8090) and the same k3s release.
 
 ## Design
 

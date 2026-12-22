@@ -1,0 +1,4 @@
+# Single-quoted code is meant for shells inside Pods and nodes, where its variables expand.
+disable=SC2016
+# `test && pass || fail` is safe here: pass and fail both exit, and the other uses cannot fail.
+disable=SC2015
