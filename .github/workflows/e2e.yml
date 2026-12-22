@@ -37,7 +37,7 @@ env:
 jobs:
   checker-e2e:
     name: Checker reference-state E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +52,7 @@ jobs:
     name: LABS.md command E2E
     # The full command suite takes long and needs privileged debug images, so it is not a PR gate.
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7

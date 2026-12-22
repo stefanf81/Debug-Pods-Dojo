@@ -57,7 +57,7 @@ victim_unschedulable() {
   [[ -n "$hash" ]] || return 1
   "${k[@]}" get pods -l "app=victim,pod-template-hash=$hash" \
     -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="PodScheduled")].reason}{"\n"}{end}' 2>/dev/null \
-    | grep -qx Unschedulable
+    | grep -x Unschedulable >/dev/null
 }
 
 case "$num" in
@@ -125,7 +125,7 @@ case "$num" in
     authenticated=""
     for _ in 1 2 3 4 5; do
       if kubectl --context "$DOJO_CONTEXT" -n "$ns" exec deploy/db-client -c client -- \
-        sh -c 'PGCONNECT_TIMEOUT=3 psql -h postgres -tAc "select 1"' 2>/dev/null | grep -qx 1; then
+        sh -c 'PGCONNECT_TIMEOUT=3 psql -h postgres -tAc "select 1"' 2>/dev/null | grep -x 1 >/dev/null; then
         authenticated=1
         break
       fi

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Check the pinned k3s image, not an override.
+unset K3S_IMAGE
 source "$ROOT/scripts/lib.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -47,8 +49,9 @@ else
 fi
 if command -v kubeconform >/dev/null 2>&1; then
   echo "==> kubeconform schema validation"
-  # Default matches the K3s release that k3d 5.9 starts; override with KUBERNETES_VERSION=x.y.z.
-  kubeconform -strict -summary -kubernetes-version "${KUBERNETES_VERSION:-1.35.0}" "$ROOT"/labs/*/{broken,fixed}.yaml
+  # Default is the Kubernetes version that K3S_IMAGE runs; override with KUBERNETES_VERSION=x.y.z.
+  kube_version="$(sed -nE 's/^[^:]*:v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' <<<"$K3S_IMAGE")"
+  kubeconform -strict -summary -kubernetes-version "${KUBERNETES_VERSION:-${kube_version:-master}}" "$ROOT"/labs/*/{broken,fixed}.yaml
 else
   # `kubectl label --local` only catches YAML syntax errors, not misspelled fields or wrong types.
   echo "==> kubeconform not installed; skipping schema validation (CI installs it)"
@@ -93,11 +96,11 @@ CMD_E2E="$ROOT/scripts/command-e2e-test.sh"
 
 echo "==> LABS.md command guardrails"
 forbid_text "$LABS_MD" 'tracepath ' "Netshoot v0.16 does not install tracepath; use tcptraceroute"
-! sed -n '/## Lab 11/,/## Lab 12/p' "$LABS_MD" | grep -q 'ioping ' || die "Storage image does not install ioping"
-for line in $(grep -n -- '--custom=profiles/' "$LABS_MD" | cut -d: -f1); do
+! sed -n '/## Lab 11/,/## Lab 12/p' "$LABS_MD" | grep 'ioping ' >/dev/null || die "Storage image does not install ioping"
+while IFS=: read -r line _; do
   start=$((line > 5 ? line - 5 : 1))
-  sed -n "${start},${line}p" "$LABS_MD" | grep -q -- '--profile=general' || die "Custom debug profile near LABS.md:$line lacks explicit --profile=general"
-done
+  sed -n "${start},${line}p" "$LABS_MD" | grep -- '--profile=general' >/dev/null || die "Custom debug profile near LABS.md:$line lacks explicit --profile=general"
+done < <(grep -n -- '--custom=profiles/' "$LABS_MD")
 need_text "$LABS_MD" "ngrep -d any -W byline '.' 'tcp port 5201'" "Expected corrected ngrep syntax is missing"
 need_text "$LABS_MD" '--perf-mode disabled' "Expected gProfiler perf-less fallback is missing"
 
